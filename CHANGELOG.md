@@ -12,13 +12,54 @@ This file starts at 0.16.0. The version had stood at 0.15.2 since the zig build 
 and did not move through the rewrite that followed, so there is no earlier boundary to write
 entries against; the git history is the record for anything before this.
 
-## Unreleased
+## 0.22.0 -- 2026-12-12
 
-Additions only: nothing that builds against 0.21.0 changes, and every existing function returns
-what it returned before.
+**A minor release: the balance derivation is gone.** Code that read or set it no longer
+compiles, and `ledger_metadata.h` is now `ledger_anchor.h`. Everything else that builds
+against 0.21.0 builds unchanged and returns what it returned before. **Needs arnm 0.8.4.**
+
+### Removed
+
+- **The balance derivation.** `types/balance_derivation.h` (`grdt_balance_derivation`,
+  `grdt_balance_derivation_to_string()` / `_from_string()`) and
+  `mapping/balance_derivation_pb_compat.h` are deleted, together with the field
+  `balance_derivation` of `grdw_confirmed_transaction`, `balance_derivation_type` of
+  `grdr_complete_transaction` and `balance_derivation` of the generated
+  `proto_gradido_confirmed_transaction_t`. The JSON mapping neither writes nor reads it any
+  more. A caller that set it drops the line; there is nothing to replace it with.
+
+### Changed
+
+- **`data/proto/gradido/ledger_metadata.h` is renamed `ledger_anchor.h`**, after the message it
+  holds, and `update_proto.sh` generates it under that name. An include of the old name has to
+  follow.
+- **arnm 0.8.4** instead of 0.8.3, in `build.zig.zon` and `CMakeLists.txt`. It only adds
+  `arnm_uuid_from_string_with_known_size()`, a uuid read over a length the caller already has,
+  and turns `arnm_uuid_from_string()` into a `static inline` in `arnm/converter.h`; nothing here
+  calls either differently.
 
 ### Added
 
+- **`blockchain/`: a chain and the indices over it.**
+  - `blockchain/transactions.h` -- `grdb_transactions`, which transactions match a filter,
+    answered from roaring bitmap sets of transaction numbers per address and role, per type and
+    per day, instead of from the transactions themselves.
+  - `blockchain/transactions_filter.h` -- `grdb_transactions_filter`, the question: an address in
+    a role, a type, a coin, a span of numbers or of days, as a plain value.
+  - `blockchain/addresses.h` -- `grdb_addresses`, what the chain says about an address itself:
+    its type, as of a transaction number, and when its balance last moved.
+  - `blockchain/chain.h` -- `grdb_chain`, one chain asked as one thing: segments of
+    `grdb_transactions` past the `uint32_t` range of one, the address register, counts, pages and
+    the newest match across all of it.
+  - `blockchain/store.h` -- `grdb_chain_store`, where the transactions are kept, behind three
+    function pointers; `blockchain/in_memory.h` (`grdb_in_memory`) keeps them decoded in memory,
+    `blockchain/ffi.h` (`grdb_chain_ffi`) asks a host for the serialized bytes by number.
+- **`crypto/validation.h` -- `grdc_is_empty()`**, whether a key, signature, hash or uuid was ever
+  filled in; header only and free of libsodium, used by the indices and the validation.
+- **`grdw_confirmed_transaction_peek_id()`**, the transaction number read from the serialized
+  bytes without decoding the rest.
+- **`bench_tx_index_map` and `bench_tx_index_bitmap`**, the measurements behind the map and set
+  choices of the indices, with tests and benchmarks running on generated chains.
 - **`data/unit.h` -- `grdd_unit_calculate_decay_windowed()`.** The same decay as
   `grdd_unit_calculate_decay()`, with the sub-year factor built from five 5 bit windows instead of
   one step per bit: five multiplications instead of up to 25. It exists for the zero knowledge
