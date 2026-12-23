@@ -14,10 +14,54 @@ entries against; the git history is the record for anything before this.
 
 ## Unreleased
 
-Additions only: nothing that builds against 0.21.0 changes, and every existing function returns
-what it returned before.
+**The wire structs no longer own the bytes they point at, which moves the minor number.** Code
+that builds a wire transaction by hand stops compiling where it used `grdw_signature_pair` for a
+signature map, `grdw_gradido_transaction_copy_sig_map()`, `grdw_transaction_body_move_memo()` or
+`grdw_transaction_body_copy_memo()`. What the compiler cannot point out: a decoded wire struct now
+reads from the pbtools workspace in the decoding arena, so it lives exactly as long as that
+arena's contents, and the `grdw_*_free()` functions no longer release memo bytes, `body_bytes` or
+`other_community_uuid`. The runtime transaction is untouched and still owns everything it holds.
+
+### Changed
+
+- **Decoded wire structs are views into the pbtools workspace.** pbtools copies every bytes field
+  into its workspace while it decodes; the mapping to wire structs used to copy them a second
+  time. Now memos, `body_bytes`, `other_community_uuid` and the signature pairs point at those
+  copies. A signature pair inside a wire transaction is a `grdw_signature_pair_view`, two
+  pointers instead of 96 bytes; `grdw_signature_pair` stays the owning form the runtime uses.
+  `grdr_complete_transaction_init_from_protobuf()` copies body bytes and memos three times where
+  it copied them five.
+  - `grdw_gradido_transaction_copy_sig_map()` became `grdw_gradido_transaction_set_sig_pair()`,
+    which takes a view.
+  - `grdw_transaction_body_move_memo()` and `grdw_transaction_body_copy_memo()` became
+    `grdw_transaction_body_set_memo()`, which stores the block it is given.
+  - The source buffer of a decode is never pointed into: it may be an mmap of a block file that
+    goes away before the wire struct does.
+- **Decoders take a workspace of the size they need instead of the whole arena.** A decode
+  starts with the message size plus 512 bytes; measured over the 48 763 transactions of a
+  gradido_node block file, the largest need was 333 bytes over the size, and no decode needed
+  more than the guess. When it falls short the workspace grows in place to the rest of the arena
+  and pbtools runs once more. A decoder no longer pretends to give its workspace back after
+  mapping: the wire struct points into it, and it goes with the caller's reset.
+  - Encoders keep taking the whole rest of the arena, which they hand back before they return.
+    Sizing their workspace was tried and measured: 1 to 3 percent more instructions for a
+    workspace that is gone afterwards either way.
+  - An encoder now returns its workspace on its failing paths too.
 
 ### Added
+
+- **`grdw_transaction_body_encoded_size()`, `grdw_gradido_transaction_encoded_size()`,
+  `grdw_confirmed_transaction_encoded_size()`** -- the exact number of bytes the matching encode
+  writes, counted from the struct without pbtools. Checked against the encoder for every fixture,
+  for the values that change a field's width, and for all 48 763 transactions of the block file.
+  The destination needs one byte more than that: pbtools refuses to fill a buffer to its last
+  byte. Meant for sizing, not for speed -- counting first and encoding into the smallest buffer
+  measured 3 to 12 percent slower than encoding into a large one.
+- **`bench_json`: "to protobuf, for scale" and "to protobuf, exact size"**, the encode beside the
+  decode row that was already there, once into a large buffer and once counted first.
+- **`grdr_complete_transaction_scratch_size()`** -- the scratch buffer to hand
+  `grdr_complete_transaction_init_from_protobuf()`: `2 * serialized_len + 1024`, rounded up to a
+  multiple of 8. The largest need in the block file was `2 * serialized_len + 424`.
 
 - **`data/unit.h` -- `grdd_unit_calculate_decay_windowed()`.** The same decay as
   `grdd_unit_calculate_decay()`, with the sub-year factor built from five 5 bit windows instead of

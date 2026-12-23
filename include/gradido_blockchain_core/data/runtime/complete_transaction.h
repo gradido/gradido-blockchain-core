@@ -109,8 +109,31 @@ void grdr_complete_transaction_release(grdr_complete_transaction *tx);
 // call grdr_complete_transaction_release and will free memory where tx is pointing
 void grdr_complete_transaction_free(grdr_complete_transaction *tx);
 
+/**
+ * @brief Scratch buffer size to hand grdr_complete_transaction_init_from_protobuf().
+ *
+ * The decode runs twice through pbtools, once for the confirmed transaction and once for the
+ * body it carries, and both stay in the scratch until the runtime transaction has copied what it
+ * keeps. Each takes about its message size plus a few hundred bytes of structs, and the body is
+ * shorter than the message around it: `2 * serialized_len + 1024`, rounded up to a multiple of 8
+ * as the scratch arena requires. Over the 48 763 transactions of a gradido_node block file the
+ * largest need was `2 * serialized_len + 424`.
+ *
+ * A recommendation, not a bound: a message built to be expensive can need more, and then the
+ * decode answers ARNM_ERROR_OUT_OF_MEMORY and a larger buffer helps.
+ *
+ * @param[in]  serialized_len Size of the serialized confirmed transaction.
+ * @param[out] size           Receives the recommended scratch size; untouched on failure.
+ * @retval ARNM_SUCCESS                   @p size written.
+ * @retval ARNM_ERROR_NULL_POINTER        @p size is NULL.
+ * @retval ARNM_ERROR_ARITHMETIC_OVERFLOW The size would not fit in 32 bits.
+ * @whisper Room for the message twice, and a little air
+ */
+arnm_result grdr_complete_transaction_scratch_size(uint32_t serialized_len, uint32_t *size);
+
 // buffer is used as scratch arena for decoding, so it must be 8 byte aligned and
-// buffer_size a multiple of 8 — otherwise ARNM_ERROR_INVALID_PARAM comes back
+// buffer_size a multiple of 8 — otherwise ARNM_ERROR_INVALID_PARAM comes back.
+// grdr_complete_transaction_scratch_size() tells how large it should be.
 arnm_result grdr_complete_transaction_init_from_protobuf(
     grdr_complete_transaction *tx,
     const uint8_t *serialized_data,

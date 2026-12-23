@@ -88,6 +88,25 @@ typedef struct grdw_signature_pair {
 } grdw_signature_pair;
 
 /**
+ * @brief A signature pair seen in place: two pointers, no bytes of its own.
+ *
+ * The form a signature takes inside a wire transaction. A decode points both at the pbtools
+ * workspace in the decoding arena, an encoder reads them from wherever the caller keeps them.
+ * Whoever holds the view keeps the bytes alive; a copy that outlives them is a
+ * @ref grdw_signature_pair.
+ *
+ * @var grdw_signature_pair_view::public_key
+ * 32-byte Ed25519 public key of the signer.
+ *
+ * @var grdw_signature_pair_view::signature
+ * 64-byte Ed25519 signature over the signed data.
+ */
+typedef struct grdw_signature_pair_view {
+  const uint8_t *public_key;
+  const uint8_t *signature;
+} grdw_signature_pair_view;
+
+/**
  * @brief Timestamp represented as seconds since epoch.
  *
  * A simple 64-bit second count for time-based operations. Time flows forward

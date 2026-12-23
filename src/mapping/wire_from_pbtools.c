@@ -48,18 +48,17 @@ static arnm_result community_uuid_from_pbtools(
   return ARNM_SUCCESS;
 }
 
-static arnm_result memory_block_from_pbtools(
-    arnm_memory_block *dst, const struct pbtools_bytes_t *bytes, arnm *allocator
+/** Points @p dst at bytes pbtools already copied into its workspace, without a second copy. */
+static arnm_result memory_block_view_from_pbtools(
+    arnm_memory_block *dst, const struct pbtools_bytes_t *bytes
 ) {
-  if (!dst || !bytes || !allocator) { return ARNM_ERROR_NULL_POINTER; }
+  if (!dst || !bytes) { return ARNM_ERROR_NULL_POINTER; }
   if (!bytes->size) { return ARNM_ERROR_INVALID_PARAM; }
-  // pbtools counts bytes in a size_t; arnm allocates in a uint32_t. On a 64 bit host the two
-  // do not meet, so a length the decoder accepted could wrap on the way into the request.
+  // pbtools counts bytes in a size_t, a memory block in a uint32_t. On a 64 bit host the two
+  // do not meet, so a length the decoder accepted could wrap on the way into the block.
   if (bytes->size > ARNM_MAX_ALLOC_SIZE) { return ARNM_ERROR_RESOURCE_SIZE_EXCEED; }
-  arnm_result result = arnm_memory_block_alloc(dst, (uint32_t)bytes->size, allocator);
-  if (ARNM_SUCCESS != result) { return result; }
-
-  memcpy(dst->data, bytes->buf_p, bytes->size);
+  dst->data = bytes->buf_p;
+  dst->size = (uint32_t)bytes->size;
   return ARNM_SUCCESS;
 }
 
@@ -78,13 +77,12 @@ static arnm_result account_balance_from_pbtools(
 
 static arnm_result encrypted_memo_from_pbtools(
     grdw_encrypted_memo *encrypted_memo,
-    const struct proto_gradido_encrypted_memo_t *pb_encrypted_memo,
-    arnm *allocator
+    const struct proto_gradido_encrypted_memo_t *pb_encrypted_memo
 ) {
-  if (!encrypted_memo || !pb_encrypted_memo || !allocator) { return ARNM_ERROR_NULL_POINTER; }
+  if (!encrypted_memo || !pb_encrypted_memo) { return ARNM_ERROR_NULL_POINTER; }
   encrypted_memo->type = (grdt_memo_key)pb_encrypted_memo->type;
   if (pb_encrypted_memo->memo.size > 0) {
-    return memory_block_from_pbtools(&encrypted_memo->memo, &pb_encrypted_memo->memo, allocator);
+    return memory_block_view_from_pbtools(&encrypted_memo->memo, &pb_encrypted_memo->memo);
   } else {
     encrypted_memo->memo.data = NULL;
     encrypted_memo->memo.size = 0;
@@ -93,7 +91,7 @@ static arnm_result encrypted_memo_from_pbtools(
 }
 
 static arnm_result signature_pair_from_pbtools(
-    grdw_signature_pair *signature_pair,
+    grdw_signature_pair_view *signature_pair,
     const struct proto_gradido_signature_pair_t *pb_signature_pair
 ) {
   if (!signature_pair || !pb_signature_pair) { return ARNM_ERROR_NULL_POINTER; }
@@ -101,8 +99,8 @@ static arnm_result signature_pair_from_pbtools(
       pb_signature_pair->signature.size != SIGN_SIGNATURE_SIZE) {
     return ARNM_ERROR_INVALID_PARAM;
   }
-  memcpy(signature_pair->public_key, pb_signature_pair->pubkey.buf_p, SIGN_PUBLIC_KEY_SIZE);
-  memcpy(signature_pair->signature, pb_signature_pair->signature.buf_p, SIGN_SIGNATURE_SIZE);
+  signature_pair->public_key = pb_signature_pair->pubkey.buf_p;
+  signature_pair->signature = pb_signature_pair->signature.buf_p;
   return ARNM_SUCCESS;
 }
 
@@ -335,25 +333,19 @@ arnm_result grdm_transaction_body_from_pbtools(
     result = grdw_transaction_body_reserve_memos(transaction_body, (size_t)memos_count, allocator);
     if (ARNM_SUCCESS != result) { return result; }
 
-    grdw_encrypted_memo temp_memo;
+    // straight into the reserved slots: an empty memo is decoded as one, set_memo would refuse it
     for (uint8_t i = 0; i < memos_count; ++i) {
-      // allocate memory for memo, and copy data over from pb struct
       result = encrypted_memo_from_pbtools(
-          &temp_memo, &pb_transaction_body->memos.items_p[i], allocator
+          &transaction_body->memos[i], &pb_transaction_body->memos.items_p[i]
       );
-      if (ARNM_SUCCESS != result) { return result; }
-      // move allocated memory into gdrw transaction body struct
-      result = grdw_transaction_body_move_memo(transaction_body, &temp_memo, i);
       if (ARNM_SUCCESS != result) { return result; }
     }
   }
   if (pb_transaction_body->other_community_uuid.size) {
-    result = arnm_alloc(&transaction_body->other_community_uuid, ARNM_UUID_BINARY_SIZE, allocator);
-    if (ARNM_SUCCESS != result) { return result; }
-    result = community_uuid_from_pbtools(
-        transaction_body->other_community_uuid, &pb_transaction_body->other_community_uuid
-    );
-    if (ARNM_SUCCESS != result) { return result; }
+    if (ARNM_UUID_BINARY_SIZE != pb_transaction_body->other_community_uuid.size) {
+      return ARNM_ERROR_INVALID_PARAM;
+    }
+    transaction_body->other_community_uuid = pb_transaction_body->other_community_uuid.buf_p;
   }
 
   result = timestamp_from_pbtools(&transaction_body->created_at, pb_transaction_body->created_at_p);
@@ -425,13 +417,8 @@ arnm_result grdm_gradido_transaction_from_pb(
     result = grdw_gradido_transaction_reserve_sig_map(tx, (uint8_t)sig_map_count, allocator);
     if (ARNM_SUCCESS != result) { return result; }
 
-    grdw_signature_pair temp_signature_pair;
     for (int i = 0; i < sig_map_count; ++i) {
-      result =
-          signature_pair_from_pbtools(&temp_signature_pair, &pbtx->sig_map_p->sig_pair.items_p[i]);
-      if (ARNM_SUCCESS != result) { return result; }
-
-      result = grdw_gradido_transaction_copy_sig_map(tx, &temp_signature_pair, (uint8_t)i);
+      result = signature_pair_from_pbtools(&tx->sig_map[i], &pbtx->sig_map_p->sig_pair.items_p[i]);
       if (ARNM_SUCCESS != result) { return result; }
     }
   }
@@ -440,7 +427,7 @@ arnm_result grdm_gradido_transaction_from_pb(
     if (ARNM_SUCCESS != result) { return result; }
   }
 
-  return memory_block_from_pbtools(&tx->body_bytes, &pbtx->body_bytes, allocator);
+  return memory_block_view_from_pbtools(&tx->body_bytes, &pbtx->body_bytes);
 }
 
 arnm_result grdm_confirmed_transaction_from_pb(

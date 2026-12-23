@@ -17,6 +17,7 @@
 #include <assert.h>
 #include <gtest/gtest.h>
 #include <string.h>
+#include <vector>
 
 // Transaction Body
 // contain only createAt and version string
@@ -190,7 +191,7 @@ TEST(PBToolsTest, DecodeOnAnExhaustedArenaSaysOutOfMemory) {
 // A failing decode keeps its scratch buffer on purpose: these decoders run on a static arena
 // that the caller resets, and what pbtools wrote before it gave up is what someone reads when a
 // message will not decode. This test exists so the next reviewer — human or not — sees that the
-// retained memory is a decision and not an oversight. See src/data/wire/pb_decode.h.
+// retained memory is a decision and not an oversight. See src/mapping/pb_workspace.h.
 TEST(PBToolsTest, FailedDecodeKeepsItsWorkspaceForInspection) {
   uint8_t garbage[64];
   for (size_t i = 0; i < sizeof(garbage); ++i) {
@@ -439,7 +440,7 @@ TEST(PBToolsTest, TransactionBody_Creation_Encode) {
   arnm_memory_block_alloc(&memo.memo, 13, &mem);
   assert(memo.memo.data);
   memcpy(memo.memo.data, "Hello World2", 13);
-  grdw_transaction_body_move_memo(&body, &memo, 0);
+  grdw_transaction_body_set_memo(&body, &memo, 0);
   body.created_at = createdAt1;
 
   arnm_memory_block communityUuid = fromHex(communityUuidHex);
@@ -498,7 +499,7 @@ TEST(PBToolsTest, TransactionBody_Transfer_Encode) {
   arnm_memory_block_alloc(&memo.memo, 13, &mem);
   assert(memo.memo.data);
   memcpy(memo.memo.data, "Hello World2", 13);
-  grdw_transaction_body_move_memo(&body, &memo, 0);
+  grdw_transaction_body_set_memo(&body, &memo, 0);
   body.created_at = createdAt2;
 
   arnm_memory_block communityUuid = fromHex(communityUuidHex);
@@ -557,7 +558,7 @@ TEST(PBToolsTest, TransactionBody_Deferred_Transfer_Encode) {
   arnm_memory_block_alloc(&memo.memo, 13, &mem);
   assert(memo.memo.data);
   memcpy(memo.memo.data, "Hello World2", 13);
-  grdw_transaction_body_move_memo(&body, &memo, 0);
+  grdw_transaction_body_set_memo(&body, &memo, 0);
   body.created_at = createdAt2;
 
   arnm_memory_block communityUuid = fromHex(communityUuidHex);
@@ -622,7 +623,7 @@ TEST(PBToolsTest, TransactionBody_Redeem_Deferred_Transfer_Encode) {
   arnm_memory_block_alloc(&memo.memo, 13, &mem);
   assert(memo.memo.data);
   memcpy(memo.memo.data, "Hello World2", 13);
-  grdw_transaction_body_move_memo(&body, &memo, 0);
+  grdw_transaction_body_set_memo(&body, &memo, 0);
   body.created_at = createdAt2;
 
   arnm_memory_block communityUuid = fromHex(communityUuidHex);
@@ -744,7 +745,8 @@ TEST(PBToolsTest, GradidoTransaction_Encode_CommunityRoot) {
       signature.signature, &sig_len, (const unsigned char *)communityRootTransactionBodyBase64,
       strlen(communityRootTransactionBodyBase64), g_KeyPairs[0].private_key
   );
-  ASSERT_EQ(grdw_gradido_transaction_copy_sig_map(&tx, &signature, 0), ARNM_SUCCESS);
+  const grdw_signature_pair_view signatureView = {signature.public_key, signature.signature};
+  ASSERT_EQ(grdw_gradido_transaction_set_sig_pair(&tx, &signatureView, 0), ARNM_SUCCESS);
   uint8_t buffer[256]{};
   arnm_memory_block bufferPtr = {.data = buffer, .size = 256};
   int finalSize = 0;
@@ -813,7 +815,8 @@ TEST(PBToolsTest, GradidoTransaction_Encode_CommunityRoot_1000X) {
       signature.signature, &sig_len, (const unsigned char *)communityRootTransactionBodyBase64,
       strlen(communityRootTransactionBodyBase64), g_KeyPairs[0].private_key
   );
-  ASSERT_EQ(grdw_gradido_transaction_copy_sig_map(&tx, &signature, 0), ARNM_SUCCESS);
+  const grdw_signature_pair_view signatureView = {signature.public_key, signature.signature};
+  ASSERT_EQ(grdw_gradido_transaction_set_sig_pair(&tx, &signatureView, 0), ARNM_SUCCESS);
 
   grdw_transaction_body body;
   grdw_transaction_body_init(&body);
@@ -912,7 +915,10 @@ TEST(PBToolsTest, ConfirmedTransaction_Encode_CommunityRoot) {
       signature.signature, &sig_len, (const unsigned char *)communityRootTransactionBodyBase64,
       strlen(communityRootTransactionBodyBase64), g_KeyPairs[0].private_key
   );
-  ASSERT_EQ(grdw_gradido_transaction_copy_sig_map(&tx.transaction, &signature, 0), ARNM_SUCCESS);
+  const grdw_signature_pair_view signatureView = {signature.public_key, signature.signature};
+  ASSERT_EQ(
+      grdw_gradido_transaction_set_sig_pair(&tx.transaction, &signatureView, 0), ARNM_SUCCESS
+  );
   uint8_t buffer[512]{};
   arnm_memory_block bufferPtr = {.data = buffer, .size = 512};
   int finalSize = 0;
@@ -973,5 +979,320 @@ TEST(PBToolsTest, ConfirmedTransaction_Decode_CommunityRoot) {
   // everything the decode produced sits in the arena; only the base64 bytes came from malloc
   grdw_confirmed_transaction_free(&tx, &mem);
   free(base64.data);
+  arnm_release(&mem);
+}
+
+// A decoded wire struct points at bytes, it does not own them, and the bytes it points at are
+// the ones pbtools copied into the decoding arena -- never the source. The source can be an
+// mmap of a block file that goes away right after the decode; the arena stays until the caller
+// resets it. So: scribble over the source, and every view must still read the same.
+TEST(PBToolsTest, DecodedViewsPointIntoTheArenaNotIntoTheSource) {
+  alignas(8) static uint8_t arena_bytes[16u * 1024u];
+  arnm mem{};
+  ASSERT_EQ(arnm_init_arena_borrow(&mem, arena_bytes, sizeof(arena_bytes)), ARNM_SUCCESS);
+  const auto in_arena = [](const void *p) {
+    return p >= static_cast<const void *>(arena_bytes) &&
+           p < static_cast<const void *>(arena_bytes + sizeof(arena_bytes));
+  };
+
+  auto confirmed_bin = fromBase64(
+      confirmedCommunityRootTransactionBase64, strlen(confirmedCommunityRootTransactionBase64)
+  );
+  grdw_confirmed_transaction confirmed;
+  grdw_confirmed_transaction_init(&confirmed);
+  ASSERT_EQ(grdw_confirmed_transaction_decode(&confirmed, &confirmed_bin, &mem), ARNM_SUCCESS);
+  const grdw_gradido_transaction &tx = confirmed.transaction;
+  ASSERT_EQ(tx.sig_map_count, 1);
+  const std::vector<uint8_t> body_bytes(
+      tx.body_bytes.data, tx.body_bytes.data + tx.body_bytes.size
+  );
+  const std::vector<uint8_t> public_key(
+      tx.sig_map[0].public_key, tx.sig_map[0].public_key + SIGN_PUBLIC_KEY_SIZE
+  );
+  const std::vector<uint8_t> signature(
+      tx.sig_map[0].signature, tx.sig_map[0].signature + SIGN_SIGNATURE_SIZE
+  );
+
+  auto body_bin = fromBase64(creationTransactionBodyBase64, strlen(creationTransactionBodyBase64));
+  grdw_transaction_body body;
+  grdw_transaction_body_init(&body);
+  ASSERT_EQ(grdw_transaction_body_decode(&body, &body_bin, &mem), ARNM_SUCCESS);
+  ASSERT_EQ(body.memos_count, 1);
+
+  memset(confirmed_bin.data, 0xAA, confirmed_bin.size);
+  memset(body_bin.data, 0xAA, body_bin.size);
+
+  EXPECT_TRUE(in_arena(tx.body_bytes.data));
+  EXPECT_TRUE(in_arena(tx.sig_map[0].public_key));
+  EXPECT_TRUE(in_arena(tx.sig_map[0].signature));
+  EXPECT_TRUE(in_arena(body.memos[0].memo.data));
+  EXPECT_EQ(0, memcmp(tx.body_bytes.data, body_bytes.data(), body_bytes.size()));
+  EXPECT_EQ(0, memcmp(tx.sig_map[0].public_key, public_key.data(), public_key.size()));
+  EXPECT_EQ(0, memcmp(tx.sig_map[0].signature, signature.data(), signature.size()));
+  EXPECT_STREQ(reinterpret_cast<const char *>(body.memos[0].memo.data), "Hello World2");
+
+  free(confirmed_bin.data);
+  free(body_bin.data);
+  arnm_release(&mem);
+}
+
+// A decode starts with a workspace of the message size plus GRDM_PB_DECODE_SLACK. Every account
+// balance costs pbtools about 40 bytes more than it takes on the wire, so forty of them outgrow
+// that guess. The message is still valid and still has to decode: the workspace grows to the
+// rest of the arena and the decode runs a second time.
+// above the decode slack of 512 and below the ~1.6 KiB that forty balances add on top of it
+constexpr uint32_t GRDW_TIGHT_EXTRA = 1024u;
+
+TEST(PBToolsTest, ConfirmedTransaction_DecodeOutgrowsItsEstimatedWorkspace) {
+  constexpr uint8_t kBalances = 40;
+  arnm mem{};
+  ASSERT_EQ(arnm_init_arena(&mem, 64u * 1024u), ARNM_SUCCESS);
+  grdw_confirmed_transaction tx;
+  grdw_confirmed_transaction_init(&tx);
+  auto base64 = fromBase64(
+      confirmedCommunityRootTransactionBase64, strlen(confirmedCommunityRootTransactionBase64)
+  );
+  ASSERT_EQ(grdw_confirmed_transaction_decode(&tx, &base64, &mem), ARNM_SUCCESS);
+  free(base64.data);
+
+  const grdw_account_balance first = tx.account_balances[0];
+  ASSERT_EQ(
+      grdw_confirmed_transaction_reserve_account_balances(&tx, kBalances, &mem), ARNM_SUCCESS
+  );
+  for (uint8_t i = 0; i < kBalances; ++i) {
+    grdw_account_balance balance = first;
+    balance.balance = 1000 + i;
+    ASSERT_EQ(grdw_confirmed_transaction_copy_account_balance(&tx, &balance, i), ARNM_SUCCESS);
+  }
+  static uint8_t encoded[8192];
+  arnm_memory_block encoded_block{encoded, sizeof(encoded)};
+  int encoded_size = 0;
+  ASSERT_EQ(
+      grdw_confirmed_transaction_encode(&encoded_block, &encoded_size, &tx, &mem), ARNM_SUCCESS
+  );
+  encoded_block.size = static_cast<uint32_t>(encoded_size);
+
+  arnm fresh{};
+  ASSERT_EQ(arnm_init_arena(&fresh, 64u * 1024u), ARNM_SUCCESS);
+  grdw_confirmed_transaction decoded;
+  grdw_confirmed_transaction_init(&decoded);
+  ASSERT_EQ(grdw_confirmed_transaction_decode(&decoded, &encoded_block, &fresh), ARNM_SUCCESS);
+  ASSERT_EQ(decoded.account_balances_count, kBalances);
+  EXPECT_EQ(decoded.account_balances[kBalances - 1].balance, 1000 + kBalances - 1);
+  EXPECT_EQ(decoded.id, tx.id);
+
+  arnm_release(&fresh);
+
+  // An arena larger than the guess and smaller than the need: the second run takes all of it,
+  // still runs out, and that is the answer -- a third run would find nothing more.
+  arnm tight{};
+  const uint32_t tight_size = (encoded_block.size + GRDW_TIGHT_EXTRA + 7u) & ~7u;
+  ASSERT_EQ(arnm_init_arena(&tight, tight_size), ARNM_SUCCESS);
+  grdw_confirmed_transaction_init(&decoded);
+  EXPECT_EQ(
+      grdw_confirmed_transaction_decode(&decoded, &encoded_block, &tight), ARNM_ERROR_OUT_OF_MEMORY
+  );
+  arnm_release(&tight);
+  arnm_release(&mem);
+}
+
+// ********** encoded_size against the real encoder **********
+//
+// encoded_size counts what pbtools would write without running it. It is only worth anything
+// while it agrees with the encoder byte for byte, so every fixture goes through both, and so do
+// the values that change a field's width: zeros pbtools leaves out, oneof members it writes
+// anyway, and negative numbers that take ten bytes.
+
+namespace {
+
+uint32_t EncodedBody(const grdw_transaction_body &body, arnm *mem) {
+  static uint8_t out[4096];
+  arnm_memory_block dst{out, sizeof(out)};
+  int written = 0;
+  EXPECT_EQ(grdw_transaction_body_encode(&dst, &written, &body, mem), ARNM_SUCCESS);
+  return static_cast<uint32_t>(written);
+}
+
+uint32_t EncodedConfirmed(const grdw_confirmed_transaction &tx, arnm *mem) {
+  static uint8_t out[8192];
+  arnm_memory_block dst{out, sizeof(out)};
+  int written = 0;
+  EXPECT_EQ(grdw_confirmed_transaction_encode(&dst, &written, &tx, mem), ARNM_SUCCESS);
+  return static_cast<uint32_t>(written);
+}
+
+} // namespace
+
+TEST(PBToolsTest, EncodedSizeMatchesTheEncoderForEveryBodyFixture) {
+  for (const char *fixture :
+       {transactionBodyOtherCommunityBase64, communityRootTransactionBodyBase64,
+        registerAddressTransactionBodyBase64, creationTransactionBodyBase64,
+        transferTransactionBodyBase64, deferredTransferTransactionBodyBase64,
+        redeemDeferredTransferTransactionBodyBase64,
+        timeoutDeferredTransferTransactionBodyBase64}) {
+    arnm mem{};
+    ASSERT_EQ(arnm_init_arena(&mem, 16u * 1024u), ARNM_SUCCESS);
+    auto bin = fromBase64(fixture, strlen(fixture));
+    grdw_transaction_body body;
+    grdw_transaction_body_init(&body);
+    ASSERT_EQ(grdw_transaction_body_decode(&body, &bin, &mem), ARNM_SUCCESS) << fixture;
+    uint32_t size = 0;
+    ASSERT_EQ(grdw_transaction_body_encoded_size(&body, &size), ARNM_SUCCESS) << fixture;
+    EXPECT_EQ(size, EncodedBody(body, &mem)) << fixture;
+    EXPECT_EQ(size, bin.size) << fixture;
+    free(bin.data);
+    arnm_release(&mem);
+  }
+}
+
+TEST(PBToolsTest, EncodedSizeMatchesTheEncoderForTransactionFixtures) {
+  for (const char *fixture :
+       {communityRootTransactionBase64, timeoutDeferredTransferTransactionBase64}) {
+    arnm mem{};
+    ASSERT_EQ(arnm_init_arena(&mem, 16u * 1024u), ARNM_SUCCESS);
+    auto bin = fromBase64(fixture, strlen(fixture));
+    grdw_gradido_transaction tx;
+    grdw_gradido_transaction_init(&tx);
+    ASSERT_EQ(grdw_gradido_transaction_decode(&tx, &bin, &mem), ARNM_SUCCESS) << fixture;
+    uint32_t size = 0;
+    ASSERT_EQ(grdw_gradido_transaction_encoded_size(&tx, &size), ARNM_SUCCESS);
+    EXPECT_EQ(size, bin.size) << fixture;
+    free(bin.data);
+    arnm_release(&mem);
+  }
+  arnm mem{};
+  ASSERT_EQ(arnm_init_arena(&mem, 16u * 1024u), ARNM_SUCCESS);
+  auto bin = fromBase64(
+      confirmedCommunityRootTransactionBase64, strlen(confirmedCommunityRootTransactionBase64)
+  );
+  grdw_confirmed_transaction tx;
+  grdw_confirmed_transaction_init(&tx);
+  ASSERT_EQ(grdw_confirmed_transaction_decode(&tx, &bin, &mem), ARNM_SUCCESS);
+  uint32_t size = 0;
+  ASSERT_EQ(grdw_confirmed_transaction_encoded_size(&tx, &size), ARNM_SUCCESS);
+  EXPECT_EQ(size, bin.size);
+  EXPECT_EQ(size, EncodedConfirmed(tx, &mem));
+
+  // pbtools refuses to fill a destination to its last byte: the exact size is one short, one
+  // more is enough. Should pbtools ever lift that, the documentation of encoded_size is wrong.
+  std::vector<uint8_t> room(size + 1u);
+  arnm_memory_block exact{room.data(), size};
+  int written = 0;
+  EXPECT_EQ(
+      grdw_confirmed_transaction_encode(&exact, &written, &tx, &mem),
+      ARNM_ERROR_DESTINATION_BUFFER_TO_SMALL
+  );
+  arnm_memory_block one_more{room.data(), size + 1u};
+  ASSERT_EQ(grdw_confirmed_transaction_encode(&one_more, &written, &tx, &mem), ARNM_SUCCESS);
+  EXPECT_EQ(static_cast<uint32_t>(written), size);
+  EXPECT_EQ(0, memcmp(room.data(), bin.data, size));
+  free(bin.data);
+  arnm_release(&mem);
+}
+
+TEST(PBToolsTest, EncodedSizeFollowsTheWidthOfEveryValue) {
+  arnm mem{};
+  ASSERT_EQ(arnm_init_arena(&mem, 64u * 1024u), ARNM_SUCCESS);
+  uint8_t uuid[ARNM_UUID_BINARY_SIZE] = {1, 2, 3};
+  uint8_t memo_bytes[300];
+  memset(memo_bytes, 0x5A, sizeof(memo_bytes));
+
+  grdw_transaction_body body;
+  grdw_transaction_body_init(&body);
+  body.created_at = {-1, -1}; // both sign extended to ten bytes
+  body.type = GRDT_CROSS_GROUP_OUTBOUND;
+  body.other_community_uuid = uuid;
+  ASSERT_EQ(grdw_transaction_body_reserve_memos(&body, 2, &mem), ARNM_SUCCESS);
+  const grdw_encrypted_memo shared = {GRDT_MEMO_KEY_SHARED_SECRET, {memo_bytes, 1}}; // type 0
+  const grdw_encrypted_memo plain = {GRDT_MEMO_KEY_PLAIN, {memo_bytes, sizeof(memo_bytes)}};
+  ASSERT_EQ(grdw_transaction_body_set_memo(&body, &shared, 0), ARNM_SUCCESS);
+  ASSERT_EQ(grdw_transaction_body_set_memo(&body, &plain, 1), ARNM_SUCCESS);
+
+  const auto expect_match = [&](const char *what) {
+    uint32_t size = 0;
+    ASSERT_EQ(grdw_transaction_body_encoded_size(&body, &size), ARNM_SUCCESS) << what;
+    EXPECT_EQ(size, EncodedBody(body, &mem)) << what;
+  };
+  body.transaction_type = GRDT_TRANSACTION_NONE;
+  expect_match("none");
+  body.transaction_type = GRDT_TRANSACTION_TRANSFER;
+  body.transfer.sender.amount = -1;
+  expect_match("transfer, negative amount");
+  body.transfer.sender.amount = 0;
+  expect_match("transfer, amount 0 left out");
+  body.transaction_type = GRDT_TRANSACTION_CREATION;
+  body.creation.recipient.amount = INT64_MAX;
+  body.creation.target_date.seconds = 0;
+  expect_match("creation");
+  body.transaction_type = GRDT_TRANSACTION_COMMUNITY_FRIENDS_UPDATE;
+  body.community_friends_update.color_fusion = false;
+  expect_match("friends update, empty sub-message");
+  body.community_friends_update.color_fusion = true;
+  expect_match("friends update");
+  body.transaction_type = GRDT_TRANSACTION_REGISTER_ADDRESS;
+  body.register_address.address_type = GRDT_ADDRESS_NONE;
+  body.register_address.derivation_index = UINT32_MAX;
+  expect_match("register address");
+  body.transaction_type = GRDT_TRANSACTION_DEFERRED_TRANSFER;
+  body.deferred_transfer.timeout_duration = 0;
+  expect_match("deferred transfer, no timeout");
+  body.transaction_type = GRDT_TRANSACTION_REDEEM_DEFERRED_TRANSFER;
+  body.redeem_deferred_transfer.deferred_transfer_transaction_nr = UINT64_MAX;
+  expect_match("redeem");
+  body.transaction_type = GRDT_TRANSACTION_TIMEOUT_DEFERRED_TRANSFER;
+  body.timeout_deferred_transfer.deferred_transfer_transaction_nr = 0;
+  expect_match("timeout, empty sub-message");
+  body.transaction_type = GRDT_TRANSACTION_COMMUNITY_ROOT;
+  expect_match("community root");
+
+  body.transaction_type = static_cast<grdt_transaction>(200);
+  uint32_t untouched = 7;
+  EXPECT_EQ(grdw_transaction_body_encoded_size(&body, &untouched), ARNM_ERROR_ENUM_UNKNOWN);
+  EXPECT_EQ(untouched, 7u);
+
+  // a confirmed transaction around it, with every shape of ledger anchor
+  uint8_t body_bytes[200];
+  memset(body_bytes, 0x11, sizeof(body_bytes));
+  uint8_t key[SIGN_PUBLIC_KEY_SIZE] = {9};
+  uint8_t signature[SIGN_SIGNATURE_SIZE] = {8};
+  grdw_confirmed_transaction tx;
+  grdw_confirmed_transaction_init(&tx);
+  tx.id = 0;
+  tx.confirmed_at = {INT64_MIN, 999999999};
+  tx.transaction.body_bytes = {body_bytes, sizeof(body_bytes)};
+  ASSERT_EQ(grdw_gradido_transaction_reserve_sig_map(&tx.transaction, 3, &mem), ARNM_SUCCESS);
+  const grdw_signature_pair_view view = {key, signature};
+  for (uint8_t i = 0; i < 3; ++i) {
+    ASSERT_EQ(grdw_gradido_transaction_set_sig_pair(&tx.transaction, &view, i), ARNM_SUCCESS);
+  }
+  ASSERT_EQ(grdw_confirmed_transaction_reserve_account_balances(&tx, 3, &mem), ARNM_SUCCESS);
+  const int64_t balances[] = {0, -5, INT64_MAX};
+  for (uint8_t i = 0; i < 3; ++i) {
+    grdw_account_balance balance{};
+    balance.balance = balances[i];
+    ASSERT_EQ(grdw_confirmed_transaction_copy_account_balance(&tx, &balance, i), ARNM_SUCCESS);
+  }
+  const auto expect_confirmed = [&](const char *what) {
+    uint32_t size = 0;
+    ASSERT_EQ(grdw_confirmed_transaction_encoded_size(&tx, &size), ARNM_SUCCESS) << what;
+    EXPECT_EQ(size, EncodedConfirmed(tx, &mem)) << what;
+  };
+  tx.ledger_anchor.type = GRDT_LEDGER_ANCHOR_UNSPECIFIED;
+  tx.ledger_anchor.id = 0;
+  expect_confirmed("unspecified anchor, id 0 still written");
+  tx.ledger_anchor.type = GRDT_LEDGER_ANCHOR_LEGACY_GRADIDO_DB_TRANSACTION_ID;
+  tx.ledger_anchor.id = 300;
+  expect_confirmed("legacy id anchor");
+  tx.ledger_anchor.type = GRDT_LEDGER_ANCHOR_HIERO_TRANSACTION_ID;
+  tx.ledger_anchor.hiero_transaction_id = {};
+  expect_confirmed("hiero anchor, account number 0 still written");
+  tx.ledger_anchor.hiero_transaction_id.transactionValidStart = {1700000000, 5};
+  tx.ledger_anchor.hiero_transaction_id.accountID = {-1, 2, 123456};
+  expect_confirmed("hiero anchor");
+  tx.transaction.pairing_ledger_anchor = tx.ledger_anchor;
+  expect_confirmed("with pairing anchor");
+  tx.id = UINT64_MAX;
+  expect_confirmed("largest id");
+
   arnm_release(&mem);
 }
