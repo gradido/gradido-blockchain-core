@@ -118,6 +118,10 @@ const BuildTarget = struct {
     extra_srcs: []const []const u8 = &.{},
     /// Vendored sources relative to the build root, compiled without the project flags.
     foreign_srcs: []const []const u8 = &.{},
+    /// Vendored C sources compiled as C++, for a test that includes their header from C++: the
+    /// header's inline functions are strong symbols in a C object, which COFF refuses to merge
+    /// with the copies the C++ side emits.
+    foreign_cpp_srcs: []const []const u8 = &.{},
     /// Translation units that expand stb_ds, see c_flags_stb.
     stb_srcs: []const []const u8 = &.{},
     c_macros: []const CMacro = &.{},
@@ -167,6 +171,11 @@ fn processBuildTarget(context: *const BuildContext, build_target: BuildTarget, p
     }
     for (build_target.foreign_srcs) |src_file| {
         exe.addCSourceFiles(.{ .files = &.{src_file}, .flags = &c_flags_foreign });
+    }
+    for (build_target.foreign_cpp_srcs) |src_file| {
+        // the explicit -std also keys the cache: zig 0.15 leaves .language out of it and would
+        // hand back an object compiled as C
+        exe.addCSourceFiles(.{ .files = &.{src_file}, .flags = &.{"-std=c++17"}, .language = .cpp });
     }
     for (build_target.stb_srcs) |src_file| {
         exe.addCSourceFiles(.{ .files = &.{src_file}, .flags = &c_flags_stb });
@@ -358,7 +367,7 @@ pub fn build(b: *std.Build) void {
             .name = "test_tx_index_roaring",
             .srcs = &.{"test_tx_index_roaring.cpp"},
             .extra_srcs = &.{"benchmarks/src/bench_chain_data.c"},
-            .foreign_srcs = &.{"benchmarks/third_party/croaring/roaring.c"},
+            .foreign_cpp_srcs = &.{"benchmarks/third_party/croaring/roaring.c"},
             .c_macros = &.{.{ .name = "CROARING_COMPILER_SUPPORTS_AVX512", .value = "0" }},
             .bench_includes = true,
         }, path);

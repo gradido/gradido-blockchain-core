@@ -22,6 +22,17 @@
 
 namespace {
 
+#ifdef _WIN32
+/* setenv and unsetenv under their Windows name, so the tests below run there unchanged:
+ * _putenv_s sets a variable, and removes it when the value is empty. */
+int setenv(const char *name, const char *value, int /*overwrite*/) {
+  return _putenv_s(name, value);
+}
+int unsetenv(const char *name) {
+  return _putenv_s(name, "");
+}
+#endif
+
 /**
  * One environment variable, taken out of the way for a test and put back afterwards.
  *
