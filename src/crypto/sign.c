@@ -7,6 +7,7 @@
 
 #include "sodium.h"
 
+#include <stdlib.h> // _byteswap_ulong on Windows
 #include <string.h>
 
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
