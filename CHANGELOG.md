@@ -18,7 +18,7 @@ This file starts at 0.16.0. The version had stood at 0.15.2 since the zig build 
 and did not move through the rewrite that followed, so there is no earlier boundary to write
 entries against; the git history is the record for anything before this.
 
-## Unreleased -- minor
+## 0.23.0 -- 2027-01-01
 
 **The wire structs no longer own the bytes they point at, which moves the minor number.** Code
 that builds a wire transaction by hand stops compiling where it used `grdw_signature_pair` for a
