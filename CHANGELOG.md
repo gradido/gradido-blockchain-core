@@ -50,6 +50,10 @@ arena's contents, and the `grdw_*_free()` functions no longer release memo bytes
 
 ### Added
 
+- **`crypto/sign.h` -- `grdc_sign_key_pair_sign()` and `grdc_sign_verify()`**, detached Ed25519
+  signatures over the raw message bytes, checked against the RFC 8032 test vectors. The
+  validation now verifies signatures through the latter instead of calling libsodium itself; its
+  results are the same.
 - **`grdw_transaction_body_encoded_size()`, `grdw_gradido_transaction_encoded_size()`,
   `grdw_confirmed_transaction_encoded_size()`** -- the exact number of bytes the matching encode
   writes, counted from the struct without pbtools. Checked against the encoder for every fixture,
