@@ -93,7 +93,7 @@ FetchContent_Declare(arnm
   SOURCE_SUBDIR do-not-add-subdirectory
 )
 FetchContent_MakeAvailable(arnm)
-FILE(GLOB_RECURSE ARNM_SRC "${arnm_SOURCE_DIR}/src/*.c" "${arnm_SOURCE_DIR}/include/arnm/*.h")
+FILE(GLOB_RECURSE ARNM_SRC "${arnm_SOURCE_DIR}/src/*.c" "${arnm_SOURCE_DIR}/src/*.h" "${arnm_SOURCE_DIR}/include/arnm/*.h")
 
 # yyjson is the parser behind arnm/json_reader.h, carried inside arnm's tree since arnm 0.7.2
 # (it was a git submodule before, which a FetchContent tarball delivers as an empty directory).
@@ -125,21 +125,21 @@ if (USE_SODIUM)
 endif()
 
 if (USE_SODIUM)
-FILE(GLOB CRYPTO "src/crypto/*.c" "include/gradido_blockchain_core/crypto/*.h")
+FILE(GLOB CRYPTO "src/crypto/*.c" "src/crypto/*.h" "include/gradido_blockchain_core/crypto/*.h")
 endif()
-FILE(GLOB DATA "src/data/*.c" "include/gradido_blockchain_core/data/*.h")
-FILE(GLOB DATA_PROTO_GRADIDO "src/data/proto/gradido/*.c" "include/gradido_blockchain_core/data/proto/gradido/*.h")
-FILE(GLOB DATA_RUNTIME "src/data/runtime/*.c" "include/gradido_blockchain_core/data/runtime/*.h")
-FILE(GLOB DATA_WIRE "src/data/wire/*.c" "include/gradido_blockchain_core/data/wire/*.h")
-FILE(GLOB BLOCKCHAIN "src/blockchain/*.c" "include/gradido_blockchain_core/blockchain/*.h")
-FILE(GLOB MAPPING "src/mapping/*.c" "include/gradido_blockchain_core/mapping/*.h")
-FILE(GLOB SRC "src/*.c" "include/gradido_blockchain_core/*.h")
-FILE(GLOB TYPES "src/types/*.c" "include/gradido_blockchain_core/types/*.h")
-FILE(GLOB UTILS "src/utils/*.c" "include/gradido_blockchain_core/utils/*.h")
+FILE(GLOB DATA "src/data/*.c" "src/data/*.h" "include/gradido_blockchain_core/data/*.h")
+FILE(GLOB DATA_PROTO_GRADIDO "src/data/proto/gradido/*.c" "src/data/proto/gradido/*.h" "include/gradido_blockchain_core/data/proto/gradido/*.h")
+FILE(GLOB DATA_RUNTIME "src/data/runtime/*.c" "src/data/runtime/*.h" "include/gradido_blockchain_core/data/runtime/*.h")
+FILE(GLOB DATA_WIRE "src/data/wire/*.c" "src/data/wire/*.h" "include/gradido_blockchain_core/data/wire/*.h")
+FILE(GLOB BLOCKCHAIN "src/blockchain/*.c" "src/blockchain/*.h" "include/gradido_blockchain_core/blockchain/*.h")
+FILE(GLOB MAPPING "src/mapping/*.c" "src/mapping/*.h" "include/gradido_blockchain_core/mapping/*.h")
+FILE(GLOB SRC "src/*.c" "src/*.h" "include/gradido_blockchain_core/*.h")
+FILE(GLOB TYPES "src/types/*.c" "src/types/*.h" "include/gradido_blockchain_core/types/*.h")
+FILE(GLOB UTILS "src/utils/*.c" "src/utils/*.h" "include/gradido_blockchain_core/utils/*.h")
 
 FILE(GLOB INTERACTION_VALIDATE
 	"include/gradido_blockchain_core/interactions/validate/*.h"
-	"src/interactions/validate/*.c"
+	"src/interactions/validate/*.c" "src/interactions/validate/*.h"
 )
 
 set(GRADIDO_BLOCKCHAIN_CORE_SRC
