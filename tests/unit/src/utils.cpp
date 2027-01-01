@@ -75,12 +75,14 @@ std::vector<uint8_t> fromHex(const char *hex) {
     printf("invalid hex size\n");
     return result;
   }
-  result.reserve(binSize);
+  if (!binSize) { return result; }
+  result.resize(binSize);
   size_t resultBinSize = 0;
   if (0 !=
       sodium_hex2bin(result.data(), binSize, hex, hex_size, nullptr, &resultBinSize, nullptr)) {
     printf("invalid hex: %s\n", hex);
   }
+  result.resize(resultBinSize);
   return result;
 }
 

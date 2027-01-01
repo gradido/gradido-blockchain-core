@@ -75,6 +75,16 @@ arena's contents, and the `grdw_*_free()` functions no longer release memo bytes
   `unit.c` was `inline` without `static`, which in C emits no function to link against, so a
   32 bit program that calls `grdd_unit_calculate_decay()` or
   `grdd_unit_calculate_decay_windowed()` failed to link. Nothing changes on 64 bit targets.
+- **Two error texts of the validation are spelled right**: "one of the signatures cannot be
+  verified" said "on of", "confirmedAt.seconds is too small" said "to small". A caller that
+  compares the text has to follow; the result codes are the same.
+- **`bench_crypto` measures the account derivation again.** It asked for an index with the
+  hardening bit set, which is refused, so the row timed the refusal. It also gained sign and
+  verify.
+- **`run_all.sh` skips `.exe` files outside Windows**, where the shell ran them as scripts, and
+  starts under the bash 3.2 of macOS when there is no `timeout`.
+- **`zig build -Dbenchmarks=true` builds `bench_index_addresses` and `bench_index_transactions`**,
+  which only CMake knew.
 
 ## 0.22.0 -- 2026-12-12
 

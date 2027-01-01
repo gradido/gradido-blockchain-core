@@ -371,10 +371,9 @@ TEST(SignVerify, Rfc8032TestVectors) {
     );
     ASSERT_EQ(toHex(publicKey), vector.publicKey);
 
-    // fromHex() fills the reserved storage but leaves size() at 0, so the size comes from the text
-    const uint32_t messageSize = (uint32_t)(strlen(vector.message) / 2);
-    std::vector<uint8_t> message;
-    if (messageSize) { message = fromHex(vector.message); }
+    const std::vector<uint8_t> message = fromHex(vector.message);
+    const uint32_t messageSize = (uint32_t)message.size();
+    ASSERT_EQ(messageSize, strlen(vector.message) / 2);
     uint8_t signature[SIGN_SIGNATURE_SIZE];
     ASSERT_EQ(
         grdc_sign_key_pair_sign(signature, &keyPair, message.data(), messageSize), ARNM_SUCCESS
