@@ -151,7 +151,7 @@ static bool data_size(const grdw_transaction_body *body, uint64_t *size) {
   case GRDT_TRANSACTION_REGISTER_ADDRESS:
     *size = grdm_pb_size_message_field(
         grdm_pb_size_bytes_field(SIGN_PUBLIC_KEY_SIZE) +
-        grdm_pb_size_varint_field((uint64_t)(int64_t)body->register_address.address_type) +
+        grdm_pb_size_enum_field((int32_t)body->register_address.address_type) +
         grdm_pb_size_bytes_field(GENERIC_HASH_SIZE) +
         grdm_pb_size_bytes_field(SIGN_PUBLIC_KEY_SIZE) +
         grdm_pb_size_varint_field(body->register_address.derivation_index)
@@ -190,13 +190,13 @@ arnm_result grdw_transaction_body_encoded_size(const grdw_transaction_body *body
   if (!data_size(body, &total)) { return ARNM_ERROR_ENUM_UNKNOWN; }
   for (uint8_t i = 0; i < body->memos_count; ++i) {
     total += grdm_pb_size_message_field(
-        grdm_pb_size_varint_field((uint64_t)(int64_t)body->memos[i].type) +
+        grdm_pb_size_enum_field((int32_t)body->memos[i].type) +
         grdm_pb_size_bytes_field(body->memos[i].memo.size)
     );
   }
   total += grdm_pb_size_message_field(grdm_pb_size_timestamp(&body->created_at));
   total += grdm_pb_size_varint_field(GRDU_GRADIDO_PROTOCOL_VERSION);
-  total += grdm_pb_size_varint_field((uint64_t)(int64_t)body->type);
+  total += grdm_pb_size_enum_field((int32_t)body->type);
   total += grdm_pb_size_bytes_field(body->other_community_uuid ? ARNM_UUID_BINARY_SIZE : 0u);
   if (total > UINT32_MAX) { return ARNM_ERROR_ARITHMETIC_OVERFLOW; }
   *size = (uint32_t)total;

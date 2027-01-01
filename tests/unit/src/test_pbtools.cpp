@@ -1245,6 +1245,21 @@ TEST(PBToolsTest, EncodedSizeFollowsTheWidthOfEveryValue) {
   body.transaction_type = GRDT_TRANSACTION_COMMUNITY_ROOT;
   expect_match("community root");
 
+  // Enums out of their range, above INT32_MAX: pbtools takes them as int and sign extends them
+  // to ten bytes. Written through memcpy, a C++ cast to a value outside the enum is undefined.
+  const uint32_t beyond_int32 = 0x80000000u;
+  const auto set_raw = [&](auto &field) {
+    static_assert(sizeof(field) == sizeof(beyond_int32), "the C enums are int-sized");
+    memcpy(&field, &beyond_int32, sizeof(beyond_int32));
+  };
+  set_raw(body.memos[1].type);
+  expect_match("memo type beyond int32");
+  set_raw(body.type);
+  expect_match("cross group type beyond int32");
+  body.transaction_type = GRDT_TRANSACTION_REGISTER_ADDRESS;
+  set_raw(body.register_address.address_type);
+  expect_match("address type beyond int32");
+
   body.transaction_type = static_cast<grdt_transaction>(200);
   uint32_t untouched = 7;
   EXPECT_EQ(grdw_transaction_body_encoded_size(&body, &untouched), ARNM_ERROR_ENUM_UNKNOWN);
@@ -1283,6 +1298,8 @@ TEST(PBToolsTest, EncodedSizeFollowsTheWidthOfEveryValue) {
   tx.ledger_anchor.type = GRDT_LEDGER_ANCHOR_LEGACY_GRADIDO_DB_TRANSACTION_ID;
   tx.ledger_anchor.id = 300;
   expect_confirmed("legacy id anchor");
+  memcpy(&tx.ledger_anchor.type, &beyond_int32, sizeof(beyond_int32));
+  expect_confirmed("anchor type beyond int32");
   tx.ledger_anchor.type = GRDT_LEDGER_ANCHOR_HIERO_TRANSACTION_ID;
   tx.ledger_anchor.hiero_transaction_id = {};
   expect_confirmed("hiero anchor, account number 0 still written");

@@ -51,6 +51,15 @@ static inline uint64_t grdm_pb_size_varint_field(uint64_t value) {
   return value ? 1u + grdm_pb_size_varint(value) : 0u;
 }
 
+/**
+ * An enum field, left out when 0. pbtools hands an enum to its writer as `int`, so the caller
+ * converts through `int32_t` as the mapping does: a value above `INT32_MAX`, which a C enum with
+ * only non-negative members can hold as `unsigned int`, arrives negative and takes ten bytes.
+ */
+static inline uint64_t grdm_pb_size_enum_field(int32_t value) {
+  return grdm_pb_size_varint_field((uint64_t)(int64_t)value);
+}
+
 /** A varint field that is written even when 0, as a member of a `oneof`. */
 static inline uint64_t grdm_pb_size_varint_field_always(uint64_t value) {
   return 1u + grdm_pb_size_varint(value);
@@ -78,7 +87,7 @@ static inline uint64_t grdm_pb_size_transfer_amount(const grdw_transfer_amount *
 }
 
 static inline uint64_t grdm_pb_size_ledger_anchor(const grdw_ledger_anchor *anchor) {
-  uint64_t size = grdm_pb_size_varint_field((uint64_t)(int64_t)anchor->type);
+  uint64_t size = grdm_pb_size_enum_field((int32_t)anchor->type);
   if (GRDT_LEDGER_ANCHOR_HIERO_TRANSACTION_ID != anchor->type) {
     return size + grdm_pb_size_varint_field_always(anchor->id);
   }
