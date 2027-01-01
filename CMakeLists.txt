@@ -85,11 +85,11 @@ endif()
 # directory that holds no CMakeLists, which is the documented way to say populate only. Point
 # it at the real thing instead if this project ever wants that target.
 FetchContent_Declare(arnm
-  URL https://github.com/gradido/arnm/archive/refs/tags/v0.8.4.tar.gz
+  URL https://github.com/gradido/arnm/archive/refs/tags/v0.8.5.tar.gz
   # Pins what a tag resolves to. A tag can be moved and GitHub regenerates its archives, so
   # without this the build takes whatever the URL serves today. Update it with the version:
   #   curl -sSL <url> | sha256sum
-  URL_HASH SHA256=660dc0a4b366d14151a9c4735418ab055cee82ef98bd120ccbf3b584e7db4ce7
+  URL_HASH SHA256=a2568961fcd48d73463ae56c39bd4a3cbe5c52ea72f9db96ab21199f20b7d30e
   SOURCE_SUBDIR do-not-add-subdirectory
 )
 FetchContent_MakeAvailable(arnm)

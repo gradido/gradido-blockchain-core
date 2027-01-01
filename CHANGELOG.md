@@ -24,6 +24,8 @@ arena's contents, and the `grdw_*_free()` functions no longer release memo bytes
 
 ### Changed
 
+- **arnm 0.8.5** instead of 0.8.4, in `build.zig.zon` and `CMakeLists.txt`. It compiles for 32 bit
+  targets; nothing changes on 64 bit ones.
 - **Decoded wire structs are views into the pbtools workspace.** pbtools copies every bytes field
   into its workspace while it decodes; the mapping to wire structs used to copy them a second
   time. Now memos, `body_bytes`, `other_community_uuid` and the signature pairs point at those
