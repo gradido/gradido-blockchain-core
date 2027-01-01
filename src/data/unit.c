@@ -498,7 +498,7 @@ static void r128Mul_precise(R128 *dst, const R128 *a, const R128 *b) {
 }
 
 // use intern fp256 for better precision
-inline void r128Mul_specialized_factor(R128 *dst, const R128 *a, const R128 *b) {
+static inline void r128Mul_specialized_factor(R128 *dst, const R128 *a, const R128 *b) {
   r128Mul_precise(dst, a, b);
 }
 #endif

@@ -24,6 +24,8 @@ arena's contents, and the `grdw_*_free()` functions no longer release memo bytes
 
 ### Changed
 
+- **arnm 0.8.5** instead of 0.8.4, in `build.zig.zon` and `CMakeLists.txt`. It compiles for 32 bit
+  targets; nothing changes on 64 bit ones.
 - **Decoded wire structs are views into the pbtools workspace.** pbtools copies every bytes field
   into its workspace while it decodes; the mapping to wire structs used to copy them a second
   time. Now memos, `body_bytes`, `other_community_uuid` and the signature pairs point at those
@@ -50,6 +52,10 @@ arena's contents, and the `grdw_*_free()` functions no longer release memo bytes
 
 ### Added
 
+- **`crypto/sign.h` -- `grdc_sign_key_pair_sign()` and `grdc_sign_verify()`**, detached Ed25519
+  signatures over the raw message bytes, checked against the RFC 8032 test vectors. The
+  validation now verifies signatures through the latter instead of calling libsodium itself; its
+  results are the same.
 - **`grdw_transaction_body_encoded_size()`, `grdw_gradido_transaction_encoded_size()`,
   `grdw_confirmed_transaction_encoded_size()`** -- the exact number of bytes the matching encode
   writes, counted from the struct without pbtools. Checked against the encoder for every fixture,
@@ -62,6 +68,13 @@ arena's contents, and the `grdw_*_free()` functions no longer release memo bytes
 - **`grdr_complete_transaction_scratch_size()`** -- the scratch buffer to hand
   `grdr_complete_transaction_init_from_protobuf()`: `2 * serialized_len + 1024`, rounded up to a
   multiple of 8. The largest need in the block file was `2 * serialized_len + 424`.
+
+### Fixed
+
+- **The decay links on targets without a 128 bit integer.** The fallback multiplication in
+  `unit.c` was `inline` without `static`, which in C emits no function to link against, so a
+  32 bit program that calls `grdd_unit_calculate_decay()` or
+  `grdd_unit_calculate_decay_windowed()` failed to link. Nothing changes on 64 bit targets.
 
 ## 0.22.0 -- 2026-12-12
 

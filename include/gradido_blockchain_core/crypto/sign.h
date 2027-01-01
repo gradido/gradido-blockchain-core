@@ -10,6 +10,7 @@ extern "C" {
 #include "gradido_blockchain_core/const.h"
 #include "gradido_blockchain_core/result.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -187,6 +188,56 @@ arnm_result grdc_sign_key_pair_derive_account_from_community(
     const uint8_t community_root_seed[SIGN_SEED_SIZE],
     const uint8_t user_uuid[ARNM_UUID_BINARY_SIZE],
     const uint32_t account_index
+);
+
+/**
+ * @brief Sign a message with an Ed25519 key pair.
+ *
+ * Writes the detached 64-byte signature over the raw message bytes, as RFC 8032 describes pure
+ * Ed25519: the message is not hashed beforehand. The same key and the same message always settle
+ * into the same signature, no randomness flows in.
+ *
+ * @param[out] signature      Output buffer of 64 bytes (SIGN_SIGNATURE_SIZE). Must not be NULL and
+ *                            must not overlap @p message. Left untouched on failure.
+ * @param[in]  sign_key_pair  Key pair to sign with, seed and public key both filled and belonging
+ *                            together, as generation and derivation leave them. Not checked.
+ *                            Must not be NULL.
+ * @param[in]  message        Bytes to sign. May be NULL only if @p message_size is 0.
+ * @param[in]  message_size   Size of the message in bytes, 0 is valid.
+ * @retval ARNM_SUCCESS             Signature written.
+ * @retval ARNM_ERROR_NULL_POINTER  @p signature or @p sign_key_pair is NULL, or @p message is NULL
+ *                                  while @p message_size is not 0.
+ * @whisper A word given, and the hand that gave it
+ */
+arnm_result grdc_sign_key_pair_sign(
+    uint8_t signature[SIGN_SIGNATURE_SIZE],
+    const grdc_sign_key_pair *sign_key_pair,
+    const uint8_t *message,
+    uint32_t message_size
+);
+
+/**
+ * @brief Verify a detached Ed25519 signature.
+ *
+ * Checks the signature over the raw message bytes against the public key, the counterpart of
+ * grdc_sign_key_pair_sign(). Message, signature and key converge only if none of them changed by
+ * a single bit since signing.
+ *
+ * @param[in] signature     64-byte signature (SIGN_SIGNATURE_SIZE).
+ * @param[in] public_key    32-byte Ed25519 public key (SIGN_PUBLIC_KEY_SIZE), without the SLIP-10
+ *                          prefix.
+ * @param[in] message       Signed bytes. May be NULL only if @p message_size is 0.
+ * @param[in] message_size  Size of the message in bytes, 0 is valid.
+ * @retval true   The signature is valid for this message and public key.
+ * @retval false  The signature does not match, @p signature or @p public_key is NULL, or
+ *                @p message is NULL while @p message_size is not 0.
+ * @whisper The trace leads back to the hand that left it
+ */
+bool grdc_sign_verify(
+    const uint8_t signature[SIGN_SIGNATURE_SIZE],
+    const uint8_t public_key[SIGN_PUBLIC_KEY_SIZE],
+    const uint8_t *message,
+    uint32_t message_size
 );
 
 /** @} */

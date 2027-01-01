@@ -145,4 +145,27 @@ arnm_result grdc_sign_key_pair_derive_account_from_community(
   return result;
 }
 
+arnm_result grdc_sign_key_pair_sign(
+    uint8_t signature[SIGN_SIGNATURE_SIZE],
+    const grdc_sign_key_pair *sign_key_pair,
+    const uint8_t *message,
+    uint32_t message_size
+) {
+  if (!signature || !sign_key_pair || (!message && message_size)) {
+    return ARNM_ERROR_NULL_POINTER;
+  }
+  crypto_sign_detached(signature, NULL, message, message_size, sign_key_pair->private_key);
+  return ARNM_SUCCESS;
+}
+
+bool grdc_sign_verify(
+    const uint8_t signature[SIGN_SIGNATURE_SIZE],
+    const uint8_t public_key[SIGN_PUBLIC_KEY_SIZE],
+    const uint8_t *message,
+    uint32_t message_size
+) {
+  if (!signature || !public_key || (!message && message_size)) { return false; }
+  return crypto_sign_verify_detached(signature, message, message_size, public_key) == 0;
+}
+
 #endif // USE_SODIUM

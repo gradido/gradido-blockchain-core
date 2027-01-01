@@ -1,6 +1,7 @@
 #include "gradido_blockchain_core/interactions/validate/context.h"
 #include "arnm/memory.h"
 #include "gradido_blockchain_core/const.h"
+#include "gradido_blockchain_core/crypto/sign.h"
 #include "gradido_blockchain_core/crypto/validation.h"
 #include "gradido_blockchain_core/data/runtime/complete_transaction.h"
 #include "gradido_blockchain_core/data/wire/basic_types.h"
@@ -13,10 +14,6 @@
 #include "gradido_blockchain_core/types/ledger_anchor.h"
 #include "gradido_blockchain_core/types/memo_key.h"
 #include "gradido_blockchain_core/types/transaction.h"
-
-#ifdef USE_SODIUM
-#include "sodium.h"
-#endif // USE_SODIUM
 
 #include <stddef.h>
 #include <string.h>
@@ -114,11 +111,10 @@ static grdi_validate_result_type validateCommon(
       }
 #ifdef USE_SODIUM
       if (options->enable_verify) {
-        // TODO: move into PublicKey or ed25519KeyPair
-        if (crypto_sign_verify_detached(
-                sigPair->signature, input_tx->body_bytes.data, input_tx->body_bytes.size,
-                sigPair->public_key
-            ) != 0) {
+        if (!grdc_sign_verify(
+                sigPair->signature, sigPair->public_key, input_tx->body_bytes.data,
+                input_tx->body_bytes.size
+            )) {
           grd_error_details_fill(
               error_details, "on of the signatures cannot be verified", NULL, NULL
           );
