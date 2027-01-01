@@ -99,6 +99,10 @@ arnm_result grdw_confirmed_transaction_copy_account_balance(
  * balances. Requires an area allocator for nested allocations. The binary
  * stream settles into confirmed form.
  *
+ * The signatures and `body_bytes` of the inner transaction point into the pbtools workspace
+ * this decode leaves in @p allocator, not into @p binary_src: the source may go away right
+ * after the call, the arena's contents may not while @p tx is in use.
+ *
  * @param[out] tx       Confirmed transaction to populate.
  * @param[in]  binary_src Source memory block containing binary data.
  * @param[in]  allocator Area allocator for nested allocations.
@@ -162,6 +166,28 @@ arnm_result grdw_confirmed_transaction_encode(
     int *final_size,
     const grdw_confirmed_transaction *tx,
     arnm *allocator
+);
+
+/**
+ * @brief Exact number of bytes grdw_confirmed_transaction_encode() writes for @p tx.
+ *
+ * Counted from the struct alone, without pbtools and without a workspace. The destination
+ * handed to the encode needs **one byte more**: pbtools writes from the end of the buffer towards
+ * the front and refuses to fill it to the last byte, so a buffer of exactly this size comes back
+ * ARNM_ERROR_DESTINATION_BUFFER_TO_SMALL. The output is then moved one byte to the front.
+ *
+ * For size, not for speed: counting first and encoding into the smallest buffer was measured
+ * 3 to 12 percent slower than encoding into a large one, the count costs more than the shorter
+ * move saves. Use it where the size is needed before the bytes, to allocate or to reserve room.
+ *
+ * @param[in]  tx  The confirmed transaction to measure; not NULL.
+ * @param[out] size Receives the byte count; untouched on failure.
+ * @retval ARNM_SUCCESS                      Counted.
+ * @retval ARNM_ERROR_NULL_POINTER           An argument is NULL.
+ * @retval ARNM_ERROR_ARITHMETIC_OVERFLOW    The message would be larger than `UINT32_MAX`.
+ */
+arnm_result grdw_confirmed_transaction_encoded_size(
+    const grdw_confirmed_transaction *tx, uint32_t *size
 );
 
 /**

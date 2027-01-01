@@ -7,6 +7,7 @@
 #include "gradido_blockchain_core/types/cross_group.h"
 #include "gradido_blockchain_core/types/transaction.h"
 
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -35,6 +36,16 @@ void grdr_complete_transaction_free(grdr_complete_transaction *tx) {
     free(tx);
     tx = NULL;
   }
+}
+
+arnm_result grdr_complete_transaction_scratch_size(uint32_t serialized_len, uint32_t *size) {
+  if (!size) { return ARNM_ERROR_NULL_POINTER; }
+  // shortcut: one formula for every message; a tighter one would read the body length out of the
+  // message first, worth it only if scratch memory ever becomes the limit
+  const uint64_t recommended = ((uint64_t)serialized_len * 2u + 1024u + 7u) & ~(uint64_t)7u;
+  if (recommended > UINT32_MAX) { return ARNM_ERROR_ARITHMETIC_OVERFLOW; }
+  *size = (uint32_t)recommended;
+  return ARNM_SUCCESS;
 }
 
 arnm_result grdr_complete_transaction_init_from_protobuf(

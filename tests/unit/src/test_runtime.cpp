@@ -21,6 +21,7 @@
 #include <assert.h>
 #include <gtest/gtest.h>
 #include <string.h>
+#include <vector>
 
 // Confirmed Gradido Transaction
 constexpr auto confirmedCommunityRootTransactionBase64 =
@@ -89,6 +90,85 @@ TEST(RuntimeTest, ConfirmedTransaction_Decode_ToRuntime_CommunityRoot) {
   grdr_complete_transaction_release(&tx);
   free(base64.data);
   arnm_release(&mem);
+}
+
+// The wire decode inside init_from_protobuf leaves views into the caller's scratch buffer. The
+// runtime transaction has to copy what it keeps into its own arena, or the caller's next use of
+// that buffer rewrites its signatures and body bytes underneath it.
+TEST(RuntimeTest, InitFromProtobufOwnsItsBytesOnceTheScratchIsReused) {
+  auto bin = fromBase64(
+      confirmedCommunityRootTransactionBase64, strlen(confirmedCommunityRootTransactionBase64)
+  );
+  std::vector<uint64_t> scratch(1024);
+  const auto scratch_bytes = reinterpret_cast<uint8_t *>(scratch.data());
+  const uint32_t scratch_size = static_cast<uint32_t>(scratch.size() * sizeof(uint64_t));
+  grdr_complete_transaction tx;
+  grdr_complete_transaction_init(&tx);
+  ASSERT_EQ(
+      grdr_complete_transaction_init_from_protobuf(
+          &tx, bin.data, bin.size, community_uuid, scratch_bytes, scratch_size
+      ),
+      ARNM_SUCCESS
+  );
+  memset(scratch_bytes, 0xAA, scratch_size);
+
+  // the same message decoded once more, into an arena nobody touches
+  arnm mem{};
+  ASSERT_EQ(arnm_init_arena(&mem, 8192), ARNM_SUCCESS);
+  grdw_confirmed_transaction wire;
+  grdw_confirmed_transaction_init(&wire);
+  ASSERT_EQ(grdw_confirmed_transaction_decode(&wire, &bin, &mem), ARNM_SUCCESS);
+
+  ASSERT_EQ(tx.signature_pairs_count, 1u);
+  EXPECT_EQ(
+      0, memcmp(
+             tx.signature_pairs[0].public_key, wire.transaction.sig_map[0].public_key,
+             SIGN_PUBLIC_KEY_SIZE
+         )
+  );
+  EXPECT_EQ(
+      0, memcmp(
+             tx.signature_pairs[0].signature, wire.transaction.sig_map[0].signature,
+             SIGN_SIGNATURE_SIZE
+         )
+  );
+  ASSERT_EQ(tx.body_bytes.size, wire.transaction.body_bytes.size);
+  EXPECT_EQ(0, memcmp(tx.body_bytes.data, wire.transaction.body_bytes.data, tx.body_bytes.size));
+
+  grdr_complete_transaction_release(&tx);
+  arnm_release(&mem);
+  free(bin.data);
+}
+
+// The recommended scratch is enough for a real transaction, and a length whose recommendation
+// would not fit in 32 bits is refused rather than wrapped into a small buffer.
+TEST(RuntimeTest, ScratchSizeIsEnoughAndNeverWraps) {
+  auto bin = fromBase64(
+      confirmedCommunityRootTransactionBase64, strlen(confirmedCommunityRootTransactionBase64)
+  );
+  uint32_t scratch_size = 0;
+  ASSERT_EQ(grdr_complete_transaction_scratch_size(bin.size, &scratch_size), ARNM_SUCCESS);
+  EXPECT_EQ(scratch_size % 8u, 0u);
+  std::vector<uint64_t> scratch(scratch_size / sizeof(uint64_t));
+  grdr_complete_transaction tx;
+  grdr_complete_transaction_init(&tx);
+  EXPECT_EQ(
+      grdr_complete_transaction_init_from_protobuf(
+          &tx, bin.data, bin.size, community_uuid, reinterpret_cast<uint8_t *>(scratch.data()),
+          scratch_size
+      ),
+      ARNM_SUCCESS
+  );
+  grdr_complete_transaction_release(&tx);
+  free(bin.data);
+
+  uint32_t untouched = 3;
+  EXPECT_EQ(
+      grdr_complete_transaction_scratch_size(UINT32_MAX / 2u, &untouched),
+      ARNM_ERROR_ARITHMETIC_OVERFLOW
+  );
+  EXPECT_EQ(untouched, 3u);
+  EXPECT_EQ(grdr_complete_transaction_scratch_size(1, nullptr), ARNM_ERROR_NULL_POINTER);
 }
 
 TEST(RuntimeTest, ConfirmedTransaction_Decode_ToRuntime_ToJson_AndBack) {

@@ -11,6 +11,11 @@ extern "C" {
 /** @defgroup grdm_wire_from_pbtools grdm_wire_from_pbtools
  *  @ingroup mapping
  *  @brief Conversion from protobuf to wire format
+ *
+ *  Variable length bytes are not copied: memos, `body_bytes`, `other_community_uuid` and the
+ *  signature pairs of the result point into the pbtools message they came from, which has to
+ *  stay where it is as long as the result is used. Only the arrays holding them are allocated
+ *  from the allocator; fixed size fields, account balances among them, are still copied.
  *  @{
  */
 

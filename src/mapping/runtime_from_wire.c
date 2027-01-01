@@ -178,11 +178,21 @@ arnm_result grdm_complete_transaction_from_wire(
   }
   const grdw_gradido_transaction *transaction = &confirmed_tx->transaction;
   if (transaction->sig_map_count) {
-    result = arnm_clone(
-        (uint8_t **)&tx->signature_pairs, (const uint8_t *)transaction->sig_map,
-        transaction->sig_map_count * sizeof(grdw_signature_pair), &tx->memory_area
+    // the wire holds views; the runtime keeps the bytes, so they outlive the decoding arena
+    result = arnm_alloc(
+        (uint8_t **)&tx->signature_pairs, transaction->sig_map_count * sizeof(grdw_signature_pair),
+        &tx->memory_area
     );
     if (ARNM_SUCCESS != result) { return result; }
+    for (int i = 0; i < transaction->sig_map_count; ++i) {
+      memcpy(
+          tx->signature_pairs[i].public_key, transaction->sig_map[i].public_key,
+          SIGN_PUBLIC_KEY_SIZE
+      );
+      memcpy(
+          tx->signature_pairs[i].signature, transaction->sig_map[i].signature, SIGN_SIGNATURE_SIZE
+      );
+    }
     tx->signature_pairs_count = transaction->sig_map_count;
   }
 

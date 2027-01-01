@@ -78,7 +78,7 @@ static void encrypted_memo_from_wire(
 
 static void signature_pair_from_wire(
     struct proto_gradido_signature_pair_t *pb_signature_pair,
-    const grdw_signature_pair *signature_pair
+    const grdw_signature_pair_view *signature_pair
 ) {
   if (!signature_pair || !pb_signature_pair) { return; }
 

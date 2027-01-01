@@ -17,6 +17,7 @@
 #include "gradido_blockchain_core/types/memo_key.h"
 #include "gradido_blockchain_core/types/transaction.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -65,6 +66,8 @@ typedef struct fixture {
   /* the wire half, kept because the protobuf row decodes into it again every step */
   grdw_transaction_body body;
   grdw_confirmed_transaction confirmed;
+  /* the wire transaction only points at its signatures, so they are kept here */
+  grdw_signature_pair signatures[UINT8_MAX];
   uint8_t body_buffer[BODY_BUFFER_SIZE];
   uint8_t protobuf_buffer[PROTOBUF_BUFFER_SIZE];
   arnm_memory_block protobuf;
@@ -132,7 +135,7 @@ static void prepare_fixture(
       memo.type = GRDT_MEMO_KEY_COMMUNITY_SECRET;
       must(arnm_memory_block_alloc(&memo.memo, MEMO_BYTES, &prepare_arena), "alloc memo");
       fill_bytes(memo.memo.data, MEMO_BYTES, (uint8_t)(0x50 + i));
-      must(grdw_transaction_body_copy_memo(&f->body, &memo, i, &prepare_arena), "copy memo");
+      must(grdw_transaction_body_set_memo(&f->body, &memo, i), "set memo");
     }
   }
 
@@ -176,10 +179,11 @@ static void prepare_fixture(
       "reserve sig map"
   );
   for (uint8_t i = 0; i < signatures; ++i) {
-    grdw_signature_pair pair;
-    fill_bytes(pair.public_key, SIGN_PUBLIC_KEY_SIZE, (uint8_t)(0x60 + i));
-    fill_bytes(pair.signature, SIGN_SIGNATURE_SIZE, (uint8_t)(0x70 + i));
-    must(grdw_gradido_transaction_copy_sig_map(transaction, &pair, i), "copy sig map");
+    grdw_signature_pair *pair = &f->signatures[i];
+    fill_bytes(pair->public_key, SIGN_PUBLIC_KEY_SIZE, (uint8_t)(0x60 + i));
+    fill_bytes(pair->signature, SIGN_SIGNATURE_SIZE, (uint8_t)(0x70 + i));
+    const grdw_signature_pair_view view = {pair->public_key, pair->signature};
+    must(grdw_gradido_transaction_set_sig_pair(transaction, &view, i), "set sig pair");
   }
 
   arnm_memory_block protobuf_dst = {f->protobuf_buffer, PROTOBUF_BUFFER_SIZE};
@@ -303,6 +307,40 @@ static void step_from_protobuf(int step_count) {
   grdr_complete_transaction_release(&tx);
 }
 
+/* The way back, with a destination as large as a caller who does not know the size would take.
+   pbtools writes from the end of the buffer towards the front and moves the result to the start
+   when it is done, so the distance it moves is the free room behind the message. */
+static void step_to_protobuf(int step_count) {
+  static uint8_t out[PROTOBUF_BUFFER_SIZE];
+  for (int i = 0; i < step_count; ++i) {
+    arnm_memory_block dst = {out, sizeof(out)};
+    int written = 0;
+    must(
+        grdw_confirmed_transaction_encode(&dst, &written, &current->confirmed, &bench_arena),
+        "encode confirmed transaction"
+    );
+    arnm_reset(&bench_arena);
+  }
+}
+
+/* The same, with the size counted first and a destination of exactly that much. One byte more,
+   because pbtools refuses to fill a buffer to its last byte. Whether counting pays for the
+   shorter move is what this row is here to tell. */
+static void step_to_protobuf_exact(int step_count) {
+  static uint8_t out[PROTOBUF_BUFFER_SIZE];
+  for (int i = 0; i < step_count; ++i) {
+    uint32_t size = 0;
+    must(grdw_confirmed_transaction_encoded_size(&current->confirmed, &size), "encoded size");
+    arnm_memory_block dst = {out, size + 1u};
+    int written = 0;
+    must(
+        grdw_confirmed_transaction_encode(&dst, &written, &current->confirmed, &bench_arena),
+        "encode confirmed transaction, exact size"
+    );
+    arnm_reset(&bench_arena);
+  }
+}
+
 static void report_sizes(const fixture *f) {
   printf(
       "%-*s %11u  %11u  %11u\n", BENCH_NAME_WIDTH, f->label, f->protobuf.size,
@@ -318,6 +356,8 @@ static void run_fixture(const fixture *f, int step_count) {
   bench_step(step_from_json, step_count, "  from json, minified", "transaction");
   bench_step(step_from_json_pretty, step_count, "  from json, pretty", "transaction");
   bench_step(step_from_protobuf, step_count, "  from protobuf, for scale", "transaction");
+  bench_step(step_to_protobuf, step_count, "  to protobuf, for scale", "transaction");
+  bench_step(step_to_protobuf_exact, step_count, "  to protobuf, exact size", "transaction");
 }
 
 int main(void) {

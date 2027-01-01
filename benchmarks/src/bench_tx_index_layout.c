@@ -11,6 +11,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* keeps the profiled functions apart from their callers; MSVC does not know __attribute__ */
+#if defined(_MSC_VER)
+#define BENCH_NOINLINE __declspec(noinline)
+#else
+#define BENCH_NOINLINE __attribute__((noinline))
+#endif
+
 /*
  * What the sets of an ordinary address look like in arnm/roaring_bitmap.h, and what
  * "the newest 20 transactions an address is involved in" touches and costs -- against the same
@@ -142,7 +149,7 @@ static uint64_t time_array(
 }
 
 /* the one function the profile looks at: nothing else calls it */
-__attribute__((noinline)) static uint64_t time_union_count(
+BENCH_NOINLINE static uint64_t time_union_count(
     const address_sets *addresses, const uint32_t *keys, uint32_t count, uint32_t min, uint32_t max
 ) {
   uint64_t sum = 0;
@@ -171,7 +178,7 @@ __attribute__((noinline)) static uint64_t time_union_count(
 
 /* balance AND TRANSFER in [min, max], its count and the second page of 20 -- the row
    "balance+TRANSFER+range, count+page 2" of bench_tx_index_bitmap, the scratch pool reset first */
-__attribute__((noinline)) static uint64_t time_balance_transfer(
+BENCH_NOINLINE static uint64_t time_balance_transfer(
     const address_sets *addresses, const uint32_t *keys, uint32_t count, uint32_t min, uint32_t max
 ) {
   uint64_t sum = 0;
@@ -204,7 +211,7 @@ __attribute__((noinline)) static uint64_t time_balance_transfer(
 }
 
 /* the same filter as above, but asked in one walk instead of built: no result set, no blocks */
-__attribute__((noinline)) static uint64_t time_balance_transfer_query(
+BENCH_NOINLINE static uint64_t time_balance_transfer_query(
     const address_sets *addresses, const uint32_t *keys, uint32_t count, uint32_t min, uint32_t max
 ) {
   uint64_t sum = 0;
@@ -239,7 +246,7 @@ __attribute__((noinline)) static uint64_t time_balance_transfer_query(
  * middle and from its end. A set of N values has N/65536 containers, each skipped by its stored
  * count alone -- the question is whether that walk is worth a cumulative count per container.
  */
-__attribute__((noinline)) static void report_deep_page(const arnm_roaring_bitmap *set) {
+BENCH_NOINLINE static void report_deep_page(const arnm_roaring_bitmap *set) {
   if (!set->cardinality) { return; }
   const uint32_t skips[3] = {
       0u, set->cardinality / 2u, set->cardinality > PAGE ? set->cardinality - PAGE : 0u
