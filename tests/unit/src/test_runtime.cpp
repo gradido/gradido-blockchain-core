@@ -1,6 +1,7 @@
 #include "../terminal_colors.h"
 #include "arnm/arena.h"
 #include "arnm/mono_timer.h"
+#include "gradido_blockchain_core/crypto/sign.h"
 #include "gradido_blockchain_core/data/runtime/complete_transaction.h"
 #include "gradido_blockchain_core/data/timestamp.h"
 #include "gradido_blockchain_core/data/wire/basic_types.h"
@@ -9,6 +10,8 @@
 #include "gradido_blockchain_core/data/wire/hiero.h"
 #include "gradido_blockchain_core/data/wire/ledger_anchor.h"
 #include "gradido_blockchain_core/data/wire/transaction_body.h"
+#include "gradido_blockchain_core/error_details.h"
+#include "gradido_blockchain_core/interactions/validate/context.h"
 #include "gradido_blockchain_core/mapping/json_from_runtime.h"
 #include "gradido_blockchain_core/mapping/runtime_from_json.h"
 #include "gradido_blockchain_core/mapping/runtime_from_wire.h"
@@ -234,4 +237,77 @@ TEST(RuntimeTest, ConfirmedTransaction_Decode_ToRuntime_ToJson_AndBack) {
   grdr_complete_transaction_release(&tx);
   free(base64.data);
   arnm_release(&mem);
+}
+
+// --- signatures in the validation ----------------------------------------------------------------
+
+// A transaction that passes every check of its own, signed by two keys. The pointers lead into
+// this fixture, so the transaction is never released.
+class ValidateSignatures : public ::testing::Test {
+protected:
+  void SetUp() override {
+    grdr_complete_transaction_init(&tx);
+    tx.tx_nr = 1;
+    tx.created_at.seconds = tx.confirmed_at.seconds = 1800000000;
+    memset(tx.tx_community_uuid, 1, sizeof(tx.tx_community_uuid));
+    tx.ledger_anchor.type = GRDT_LEDGER_ANCHOR_HIERO_TRANSACTION_ID;
+    tx.cross_group_type = GRDT_CROSS_GROUP_LOCAL;
+    tx.body_bytes = {body, sizeof(body)};
+    tx.signature_pairs = pairs;
+    tx.signature_pairs_count = 2;
+    for (uint8_t i = 0; i < 2; ++i) {
+      const uint8_t seed[SIGN_SEED_SIZE] = {(uint8_t)(i + 1)};
+      grdc_sign_key_pair keyPair;
+      ASSERT_EQ(grdc_sign_key_pair_generate_from_seed(&keyPair, seed, sizeof(seed)), ARNM_SUCCESS);
+      memcpy(pairs[i].public_key, keyPair.public_key, SIGN_PUBLIC_KEY_SIZE);
+      ASSERT_EQ(
+          grdc_sign_key_pair_sign(pairs[i].signature, &keyPair, body, sizeof(body)), ARNM_SUCCESS
+      );
+    }
+  }
+
+  void expect(bool enableVerify, grdi_validate_result_type result, const char *message) {
+    grd_error_details details;
+    ASSERT_EQ(grd_error_details_init(&details, nullptr), ARNM_SUCCESS);
+    EXPECT_EQ(grdi_validate_complete_transaction_flat_options(&tx, enableVerify, &details), result);
+    EXPECT_STREQ(grd_error_details_get_message(&details), message);
+    grd_error_details_release(&details);
+  }
+
+  grdr_complete_transaction tx;
+  grdw_signature_pair pairs[2];
+  uint8_t body[5] = {1, 2, 3, 4, 5};
+};
+
+TEST_F(ValidateSignatures, ValidOnesPass) {
+  expect(true, GRDI_VALIDATE_SUCCESS, nullptr);
+  expect(false, GRDI_VALIDATE_SUCCESS, nullptr);
+}
+
+TEST_F(ValidateSignatures, EveryPairIsVerifiedButOnlyWhenAsked) {
+  for (grdw_signature_pair &pair : pairs) {
+    pair.signature[0] ^= 1;
+    expect(true, GRDI_VALIDATE_CRYPTO_SIGN_INVALID, "one of the signatures cannot be verified");
+    expect(false, GRDI_VALIDATE_SUCCESS, nullptr);
+    pair.signature[0] ^= 1;
+  }
+}
+
+TEST_F(ValidateSignatures, AChangedBodyIsRejected) {
+  body[4] ^= 1;
+  expect(true, GRDI_VALIDATE_CRYPTO_SIGN_INVALID, "one of the signatures cannot be verified");
+}
+
+TEST_F(ValidateSignatures, AnotherKeyIsRejected) {
+  memcpy(pairs[0].public_key, pairs[1].public_key, SIGN_PUBLIC_KEY_SIZE);
+  expect(true, GRDI_VALIDATE_CRYPTO_SIGN_INVALID, "one of the signatures cannot be verified");
+}
+
+TEST_F(ValidateSignatures, BlankKeyOrSignatureIsRejectedWithoutVerifying) {
+  const grdw_signature_pair filled = pairs[1];
+  memset(pairs[1].public_key, 0, SIGN_PUBLIC_KEY_SIZE);
+  expect(false, GRDI_VALIDATE_INVALID_FIELD, "empty public key in signature map");
+  pairs[1] = filled;
+  memset(pairs[1].signature, 0, SIGN_SIGNATURE_SIZE);
+  expect(false, GRDI_VALIDATE_INVALID_FIELD, "empty signature in signature map");
 }

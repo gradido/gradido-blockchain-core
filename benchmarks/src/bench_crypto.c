@@ -5,6 +5,7 @@
 
 #include <sodium.h>
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -73,7 +74,30 @@ static void test_account_key_derivation(int stepCount) {
   grdc_sign_key_pair_generate_from_seed(&root_key_pair, getNextTestValue(), SIGN_SEED_SIZE);
   for (int i = 0; i < stepCount; ++i) {
     grdc_sign_key_pair_derive_uuid(&key_pair, &root_key_pair, getNextTestValue());
-    grdc_sign_key_pair_derive(&key_pair, &key_pair, 0x80000000 + 1);
+    grdc_sign_key_pair_derive(&key_pair, &key_pair, 1);
+  }
+}
+
+/* fixed, so that runs compare; signing and verifying both hash the whole message */
+#define MESSAGE_SIZE 128
+static uint8_t message[MESSAGE_SIZE];
+static grdc_sign_key_pair signer;
+static uint8_t signature[SIGN_SIGNATURE_SIZE];
+static int failures = 0;
+
+static void test_sign(int stepCount) {
+  for (int i = 0; i < stepCount; ++i) {
+    message[0] = (uint8_t)i;
+    if (ARNM_SUCCESS != grdc_sign_key_pair_sign(signature, &signer, message, MESSAGE_SIZE)) {
+      failures++;
+    }
+  }
+}
+
+/* verifies what the last step of test_sign() left behind */
+static void test_verify(int stepCount) {
+  for (int i = 0; i < stepCount; ++i) {
+    if (!grdc_sign_verify(signature, signer.public_key, message, MESSAGE_SIZE)) { failures++; }
   }
 }
 
@@ -104,7 +128,13 @@ int main(void) {
       test_account_key_derivation, stepCount, "  root -> user -> account, root cached", "chain"
   );
 
-  bench_total(timeUsed, stepCount, "chain");
+  bench_section("signature, 128 byte message");
+  grdc_sign_key_pair_generate_from_seed(&signer, getNextTestValue(), SIGN_SEED_SIZE);
+  bench_step(test_sign, stepCount, "  sign", "signature");
+  bench_step(test_verify, stepCount, "  verify", "signature");
 
-  return 0;
+  bench_total(timeUsed, stepCount, "call");
+
+  if (failures) { printf("%d signatures failed\n", failures); }
+  return failures ? 1 : 0;
 }

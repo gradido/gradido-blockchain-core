@@ -332,7 +332,9 @@ pub fn build(b: *std.Build) void {
           .extra_srcs = &tx_index_map_srcs,
           .bench_includes = true,
       }, path);
-      // arnm/roaring_bitmap.h, the sets the index is built on
+      // the two indices themselves, on a generated chain or a chain file
+      processBuildTarget(&context, .{ .link_sodium = enable_sodium, .name = "bench_index_addresses", .srcs = &.{ "bench_index_addresses.c", "bench_chain_synth.c" }, .bench_includes = true }, path);
+      processBuildTarget(&context, .{ .link_sodium = enable_sodium, .name = "bench_index_transactions", .srcs = &.{ "bench_index_transactions.c", "bench_chain_synth.c" }, .bench_includes = true }, path);
     }
 
     if (enable_tests) {

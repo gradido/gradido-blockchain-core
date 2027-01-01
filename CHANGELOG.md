@@ -3,16 +3,22 @@
 Every release of gradido-blockchain-core, newest first. A date is the day the version was set in
 `build.zig.zon`, which is not always the day a tag followed.
 
+A pull request writes its entries under a heading `## Unreleased` above the newest version and
+leaves the version itself alone. The merge into `master` turns that heading into the next version,
+tags it and publishes the release. The heading says which number moves: `## Unreleased` is a
+patch, `## Unreleased -- minor` and `## Unreleased -- major` are the other two. Without the
+section the merge is released as a patch, with the title of the pull request as its only entry.
+
 The version lives in `build.zig.zon`; `Doxyfile` carries it a second time for the generated
-documentation. Until 1.0 the minor number moves for API changes, the patch number for fixes -- a
-minor release may remove or reshape what is already there, and such a change is named here rather
-than left to be discovered.
+documentation, and `.github/release.sh` keeps the two together. Until 1.0 the minor number moves
+for API changes, the patch number for fixes -- a minor release may remove or reshape what is
+already there, and such a change is named here rather than left to be discovered.
 
 This file starts at 0.16.0. The version had stood at 0.15.2 since the zig build script was added
 and did not move through the rewrite that followed, so there is no earlier boundary to write
 entries against; the git history is the record for anything before this.
 
-## Unreleased
+## Unreleased -- minor
 
 **The wire structs no longer own the bytes they point at, which moves the minor number.** Code
 that builds a wire transaction by hand stops compiling where it used `grdw_signature_pair` for a
@@ -52,6 +58,11 @@ arena's contents, and the `grdw_*_free()` functions no longer release memo bytes
 
 ### Added
 
+- **Automatic releases.** A merge into `master` that passes CI is versioned, tagged and published
+  from this file, as the introduction describes.
+- **CI on GitHub Actions**: zig builds with tests on Linux, Windows and macOS, MSVC through CMake
+  for x64, Win32 and ARM64, a build without libsodium, UBSan and the formatting. The signature
+  checks of the validation have tests now.
 - **`crypto/sign.h` -- `grdc_sign_key_pair_sign()` and `grdc_sign_verify()`**, detached Ed25519
   signatures over the raw message bytes, checked against the RFC 8032 test vectors. The
   validation now verifies signatures through the latter instead of calling libsodium itself; its
@@ -75,6 +86,16 @@ arena's contents, and the `grdw_*_free()` functions no longer release memo bytes
   `unit.c` was `inline` without `static`, which in C emits no function to link against, so a
   32 bit program that calls `grdd_unit_calculate_decay()` or
   `grdd_unit_calculate_decay_windowed()` failed to link. Nothing changes on 64 bit targets.
+- **Two error texts of the validation are spelled right**: "one of the signatures cannot be
+  verified" said "on of", "confirmedAt.seconds is too small" said "to small". A caller that
+  compares the text has to follow; the result codes are the same.
+- **`bench_crypto` measures the account derivation again.** It asked for an index with the
+  hardening bit set, which is refused, so the row timed the refusal. It also gained sign and
+  verify.
+- **`run_all.sh` skips `.exe` files outside Windows**, where the shell ran them as scripts, and
+  starts under the bash 3.2 of macOS when there is no `timeout`.
+- **`zig build -Dbenchmarks=true` builds `bench_index_addresses` and `bench_index_transactions`**,
+  which only CMake knew.
 
 ## 0.22.0 -- 2026-12-12
 

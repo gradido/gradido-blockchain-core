@@ -104,11 +104,19 @@ now_ms() {
   fi
 }
 
+# a build for Windows leaves its .exe beside the native binaries; anywhere else the shell would
+# run one as a script
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) SKIP_EXE=0 ;;
+  *)                    SKIP_EXE=1 ;;
+esac
+
 binaries=()
 while IFS= read -r path; do
   name="$(basename "$path")"
   case "$name" in
     *.o|*.a|*.so|*.dll|*.pdb|*.lib) continue ;;
+    *.exe) [ "$SKIP_EXE" = 1 ] && continue ;;
   esac
   [ -n "$FILTER" ] && case "$name" in *"$FILTER"*) ;; *) continue ;; esac
   case "$KIND" in
@@ -139,7 +147,7 @@ for path in "${binaries[@]}"; do
   name="$(basename "$path")"
   printf '%-24s ' "$name"
   start="$(now_ms)"
-  "${runner[@]}" "$path" ${PASS_ARGS+"${PASS_ARGS[@]}"} >"$log" 2>&1
+  ${runner[@]+"${runner[@]}"} "$path" ${PASS_ARGS+"${PASS_ARGS[@]}"} >"$log" 2>&1
   status=$?
   elapsed=$(( $(now_ms) - start ))
 

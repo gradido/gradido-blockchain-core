@@ -35,7 +35,7 @@ static grdi_validate_result_type validateCommon(
   // 946681200 = 01.01.2000
   if (input_tx->confirmed_at.seconds < 946681200) {
     grd_error_details_fill_actual_is_number(
-        error_details, "confirmedAt.seconds is to small", input_tx->confirmed_at.seconds,
+        error_details, "confirmedAt.seconds is too small", input_tx->confirmed_at.seconds,
         "> 946681200 (01.01.2000)"
     );
     return GRDI_VALIDATE_INVALID_FIELD;
@@ -116,7 +116,7 @@ static grdi_validate_result_type validateCommon(
                 input_tx->body_bytes.size
             )) {
           grd_error_details_fill(
-              error_details, "on of the signatures cannot be verified", NULL, NULL
+              error_details, "one of the signatures cannot be verified", NULL, NULL
           );
           return GRDI_VALIDATE_CRYPTO_SIGN_INVALID;
         }

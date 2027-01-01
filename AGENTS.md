@@ -52,7 +52,8 @@ Linux, skipped under sanitizers. Raise it with `GRD_TEST_MEMORY_LIMIT_MB=8192`, 
 ## Portability contract
 
 Targets: Linux (glibc and musl), Windows (MSVC and MinGW), macOS. MSVC cannot be tested from a
-Linux checkout — say so instead of implying you did.
+Linux checkout — say so instead of implying you did; `.github/workflows/ci.yml` builds and tests
+it after a push.
 
 - **No C++ headers in C code.** `<cstdint>` in a `.c` file breaks every C compiler. Use
   `<stdint.h>`.
@@ -143,6 +144,8 @@ drifted: mixing whitespace with a change buries the change.
   is that a request must be *refused*.
 - **Say what you did not verify.** MSVC, Windows, a build you could not run — name it. Silence
   reads as confirmation.
+- **Never edit the version by hand.** Changelog entries go under `## Unreleased` at the top of
+  `CHANGELOG.md`; that heading also picks patch, minor or major -- see the introduction there.
 - **Keep the diff about the change.** Unrelated reformatting, drive-by renames and speculative
   refactors make review expensive.
 
