@@ -69,6 +69,13 @@ arena's contents, and the `grdw_*_free()` functions no longer release memo bytes
   `grdr_complete_transaction_init_from_protobuf()`: `2 * serialized_len + 1024`, rounded up to a
   multiple of 8. The largest need in the block file was `2 * serialized_len + 424`.
 
+### Fixed
+
+- **The decay links on targets without a 128 bit integer.** The fallback multiplication in
+  `unit.c` was `inline` without `static`, which in C emits no function to link against, so a
+  32 bit program that calls `grdd_unit_calculate_decay()` or
+  `grdd_unit_calculate_decay_windowed()` failed to link. Nothing changes on 64 bit targets.
+
 ## 0.22.0 -- 2026-12-12
 
 **A minor release: the balance derivation is gone.** Code that read or set it no longer
